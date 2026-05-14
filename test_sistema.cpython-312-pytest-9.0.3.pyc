@@ -1,0 +1,302 @@
+"""
+Pruebas unitarias para Deque y EditorHistory.
+Ejecutar con: pytest tests/ -v
+"""
+
+import pytest
+import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from src.deque import Deque
+from src.editor_history import EditorHistory, Action
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PRUEBAS DE Deque
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TestDequeBasic:
+    """Pruebas de operaciones básicas de Deque."""
+
+    def test_deque_starts_empty(self):
+        d = Deque()
+        assert d.is_empty() is True
+        assert d.size() == 0
+
+    def test_add_rear_and_remove_rear(self):
+        d = Deque()
+        d.add_rear(1)
+        d.add_rear(2)
+        d.add_rear(3)
+        assert d.remove_rear() == 3
+        assert d.remove_rear() == 2
+        assert d.remove_rear() == 1
+
+    def test_add_front_and_remove_front(self):
+        d = Deque()
+        d.add_front("a")
+        d.add_front("b")
+        d.add_front("c")
+        assert d.remove_front() == "c"
+        assert d.remove_front() == "b"
+        assert d.remove_front() == "a"
+
+    def test_mixed_add(self):
+        d = Deque()
+        d.add_rear(10)
+        d.add_front(20)
+        d.add_rear(30)
+        # estado: [20, 10, 30]
+        assert d.remove_front() == 20
+        assert d.remove_rear() == 30
+        assert d.remove_rear() == 10
+
+    def test_size_updates(self):
+        d = Deque()
+        assert d.size() == 0
+        d.add_rear("x")
+        assert d.size() == 1
+        d.add_front("y")
+        assert d.size() == 2
+        d.remove_rear()
+        assert d.size() == 1
+        d.remove_front()
+        assert d.size() == 0
+        assert d.is_empty()
+
+    def test_peek_front_and_rear(self):
+        d = Deque()
+        d.add_rear(1)
+        d.add_rear(2)
+        assert d.peek_front() == 1
+        assert d.peek_rear() == 2
+        assert d.size() == 2  # peek no elimina
+
+    def test_to_list(self):
+        d = Deque()
+        d.add_rear(1)
+        d.add_rear(2)
+        d.add_rear(3)
+        assert d.to_list() == [1, 2, 3]
+
+    def test_clear(self):
+        d = Deque()
+        d.add_rear(1)
+        d.add_rear(2)
+        d.clear()
+        assert d.is_empty()
+        assert d.size() == 0
+
+    def test_len_dunder(self):
+        d = Deque()
+        d.add_rear("a")
+        d.add_rear("b")
+        assert len(d) == 2
+
+
+class TestDequeEdgeCases:
+    """Casos límite de Deque."""
+
+    def test_remove_front_empty_raises(self):
+        d = Deque()
+        with pytest.raises(IndexError):
+            d.remove_front()
+
+    def test_remove_rear_empty_raises(self):
+        d = Deque()
+        with pytest.raises(IndexError):
+            d.remove_rear()
+
+    def test_peek_front_empty_raises(self):
+        d = Deque()
+        with pytest.raises(IndexError):
+            d.peek_front()
+
+    def test_peek_rear_empty_raises(self):
+        d = Deque()
+        with pytest.raises(IndexError):
+            d.peek_rear()
+
+    def test_single_element_add_remove(self):
+        d = Deque()
+        d.add_rear(42)
+        assert d.size() == 1
+        assert d.remove_front() == 42
+        assert d.is_empty()
+
+    def test_alternating_add_remove(self):
+        d = Deque()
+        for i in range(5):
+            d.add_rear(i)
+        results = []
+        while not d.is_empty():
+            results.append(d.remove_front())
+        assert results == [0, 1, 2, 3, 4]
+
+    def test_iter(self):
+        d = Deque()
+        d.add_rear(10)
+        d.add_rear(20)
+        assert list(d) == [10, 20]
+
+    def test_various_types(self):
+        d = Deque()
+        d.add_rear("texto")
+        d.add_rear(3.14)
+        d.add_rear([1, 2])
+        assert d.size() == 3
+        assert d.remove_front() == "texto"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PRUEBAS DE EditorHistory
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TestEditorHistoryBasic:
+    """Pruebas básicas del sistema de historial."""
+
+    def setup_method(self):
+        self.editor = EditorHistory("estado inicial")
+
+    def test_initial_content(self):
+        assert self.editor.current_content == "estado inicial"
+
+    def test_add_action(self):
+        action = self.editor.add_action("Cambio 1", "nuevo texto")
+        assert self.editor.current_content == "nuevo texto"
+        assert isinstance(action, Action)
+        assert action.description == "Cambio 1"
+
+    def test_add_multiple_actions(self):
+        self.editor.add_action("A1", "texto A")
+        self.editor.add_action("A2", "texto B")
+        self.editor.add_action("A3", "texto C")
+        assert self.editor.current_content == "texto C"
+        assert self.editor.undo_size == 3
+
+    def test_undo_restores_previous(self):
+        self.editor.add_action("cambio", "nuevo")
+        action = self.editor.undo()
+        assert action is not None
+        assert self.editor.current_content == "estado inicial"
+
+    def test_redo_reapplies(self):
+        self.editor.add_action("cambio", "nuevo")
+        self.editor.undo()
+        action = self.editor.redo()
+        assert action is not None
+        assert self.editor.current_content == "nuevo"
+
+    def test_undo_redo_chain(self):
+        self.editor.add_action("A1", "v1")
+        self.editor.add_action("A2", "v2")
+        self.editor.add_action("A3", "v3")
+
+        self.editor.undo()
+        assert self.editor.current_content == "v2"
+        self.editor.undo()
+        assert self.editor.current_content == "v1"
+        self.editor.redo()
+        assert self.editor.current_content == "v2"
+        self.editor.redo()
+        assert self.editor.current_content == "v3"
+
+    def test_new_action_clears_redo(self):
+        self.editor.add_action("A1", "v1")
+        self.editor.undo()
+        assert self.editor.can_redo is True
+        self.editor.add_action("nuevo camino", "v_new")
+        assert self.editor.can_redo is False
+        assert self.editor.redo_size == 0
+
+    def test_can_undo_can_redo_flags(self):
+        assert self.editor.can_undo is False
+        assert self.editor.can_redo is False
+        self.editor.add_action("acción", "nuevo")
+        assert self.editor.can_undo is True
+        assert self.editor.can_redo is False
+        self.editor.undo()
+        assert self.editor.can_undo is False
+        assert self.editor.can_redo is True
+
+
+class TestEditorHistoryEdgeCases:
+    """Casos límite del sistema de historial."""
+
+    def setup_method(self):
+        self.editor = EditorHistory("base")
+
+    def test_undo_when_empty_returns_none(self):
+        result = self.editor.undo()
+        assert result is None
+        assert self.editor.current_content == "base"
+
+    def test_redo_when_empty_returns_none(self):
+        result = self.editor.redo()
+        assert result is None
+
+    def test_multiple_undos_stop_at_beginning(self):
+        self.editor.add_action("A", "v1")
+        self.editor.undo()
+        self.editor.undo()  # segunda vez: nada que deshacer
+        assert self.editor.current_content == "base"
+
+    def test_empty_description_raises(self):
+        with pytest.raises(ValueError, match="descripción"):
+            self.editor.add_action("", "nuevo contenido")
+
+    def test_whitespace_description_raises(self):
+        with pytest.raises(ValueError):
+            self.editor.add_action("   ", "nuevo")
+
+    def test_same_content_raises(self):
+        with pytest.raises(ValueError, match="idéntico"):
+            self.editor.add_action("sin cambio", "base")
+
+    def test_get_undo_history_order(self):
+        self.editor.add_action("A1", "v1")
+        self.editor.add_action("A2", "v2")
+        history = self.editor.get_undo_history()
+        assert len(history) == 2
+        assert history[0].description == "A1"
+        assert history[1].description == "A2"
+
+    def test_get_redo_history_order(self):
+        self.editor.add_action("A1", "v1")
+        self.editor.add_action("A2", "v2")
+        self.editor.undo()
+        self.editor.undo()
+        redo_hist = self.editor.get_redo_history()
+        assert len(redo_hist) == 2
+        # el más reciente para rehacer va primero
+        assert redo_hist[0].description == "A1"
+        assert redo_hist[1].description == "A2"
+
+    def test_clear_all(self):
+        self.editor.add_action("A", "v1")
+        self.editor.clear_all()
+        assert self.editor.can_undo is False
+        assert self.editor.can_redo is False
+        assert self.editor.current_content == ""
+
+    def test_status_summary(self):
+        self.editor.add_action("A", "v1")
+        summary = self.editor.get_status_summary()
+        assert summary["can_undo"] is True
+        assert summary["can_redo"] is False
+        assert summary["undo_available"] == 1
+        assert summary["current_content"] == "v1"
+
+    def test_action_stores_before_after(self):
+        self.editor.add_action("cambio importante", "nuevo estado")
+        action = self.editor.get_undo_history()[-1]
+        assert action.content_before == "base"
+        assert action.content_after == "nuevo estado"
+
+    def test_max_history_limit(self):
+        """No debe crecer indefinidamente."""
+        for i in range(EditorHistory.MAX_HISTORY + 20):
+            self.editor.add_action(f"acción {i}", f"v{i}")
+        assert self.editor.undo_size <= EditorHistory.MAX_HISTORY

@@ -1,0 +1,4 @@
+# Dependencias del proyecto
+# Tkinter viene incluido con Python 3 (no se instala por pip)
+# Para ejecutar las pruebas:
+pytest>=7.0

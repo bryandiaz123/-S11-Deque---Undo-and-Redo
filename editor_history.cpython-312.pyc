@@ -1,0 +1,397 @@
+"""
+Interfaz gráfica con Tkinter para el sistema de edición con undo/redo.
+La UI sólo llama a EditorHistory; no contiene lógica de negocio.
+"""
+
+from __future__ import annotations
+import tkinter as tk
+from tkinter import ttk, messagebox, font as tkfont
+import sys
+import os
+
+# Permite ejecutar desde la raíz del proyecto
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from src.editor_history import EditorHistory
+
+
+# ── Paleta de colores ─────────────────────────────────────────────────────────
+
+COLORS = {
+    "bg":           "#1e1e2e",   # fondo principal (dark)
+    "surface":      "#2a2a3e",   # tarjetas / paneles
+    "surface2":     "#313147",   # textarea / inputs
+    "accent":       "#7c6af7",   # violeta primario
+    "accent2":      "#56cfcf",   # teal secundario
+    "danger":       "#f07178",   # rojo / warning
+    "success":      "#a8ff78",   # verde
+    "text":         "#cdd6f4",   # texto principal
+    "text_dim":     "#6e6c8c",   # texto secundado
+    "border":       "#3d3b5c",   # bordes
+    "undo_bg":      "#2f3b52",   # fila historial undo
+    "redo_bg":      "#35293d",   # fila historial redo
+}
+
+
+class EditorApp(tk.Tk):
+    """Ventana principal de la aplicación."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.history = EditorHistory("Escribe aquí tu texto inicial...")
+
+        self._setup_window()
+        self._apply_style()
+        self._build_ui()
+        self._refresh_all()
+
+    # ── configuración de ventana ───────────────────────────────────────────────
+
+    def _setup_window(self) -> None:
+        self.title("Editor Undo/Redo — Deque System")
+        self.geometry("1050x720")
+        self.minsize(800, 580)
+        self.configure(bg=COLORS["bg"])
+        self.resizable(True, True)
+
+    def _apply_style(self) -> None:
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure(
+            "TFrame", background=COLORS["bg"]
+        )
+        style.configure(
+            "Surface.TFrame", background=COLORS["surface"]
+        )
+        style.configure(
+            "TLabel",
+            background=COLORS["bg"],
+            foreground=COLORS["text"],
+            font=("Courier New", 10),
+        )
+        style.configure(
+            "Header.TLabel",
+            background=COLORS["bg"],
+            foreground=COLORS["accent"],
+            font=("Courier New", 13, "bold"),
+        )
+        style.configure(
+            "Sub.TLabel",
+            background=COLORS["surface"],
+            foreground=COLORS["text_dim"],
+            font=("Courier New", 9),
+        )
+        style.configure(
+            "TScrollbar",
+            background=COLORS["surface"],
+            troughcolor=COLORS["bg"],
+            arrowcolor=COLORS["accent"],
+        )
+
+    # ── construcción de UI ─────────────────────────────────────────────────────
+
+    def _build_ui(self) -> None:
+        # ─ barra de título ─
+        self._build_titlebar()
+
+        # ─ contenido principal ─
+        main = ttk.Frame(self, style="TFrame")
+        main.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+        main.columnconfigure(0, weight=3)
+        main.columnconfigure(1, weight=2)
+        main.rowconfigure(0, weight=1)
+
+        self._build_editor_panel(main)
+        self._build_history_panel(main)
+
+        # ─ barra de estado ─
+        self._build_statusbar()
+
+    def _build_titlebar(self) -> None:
+        bar = tk.Frame(self, bg=COLORS["surface"], height=50)
+        bar.pack(fill="x", padx=0, pady=0)
+        bar.pack_propagate(False)
+
+        tk.Label(
+            bar, text="◈  EDITOR UNDO/REDO",
+            bg=COLORS["surface"], fg=COLORS["accent"],
+            font=("Courier New", 14, "bold"), anchor="w",
+        ).pack(side="left", padx=20, pady=10)
+
+        tk.Label(
+            bar, text="Powered by Deque propio · Python 3.12+",
+            bg=COLORS["surface"], fg=COLORS["text_dim"],
+            font=("Courier New", 9),
+        ).pack(side="right", padx=20)
+
+    def _build_editor_panel(self, parent) -> None:
+        left = tk.Frame(parent, bg=COLORS["bg"])
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 8), pady=8)
+        left.rowconfigure(1, weight=1)
+        left.rowconfigure(4, weight=1)
+        left.columnconfigure(0, weight=1)
+
+        # ── Sección: estado actual ──
+        tk.Label(
+            left, text="▸ ESTADO ACTUAL",
+            bg=COLORS["bg"], fg=COLORS["accent"],
+            font=("Courier New", 10, "bold"), anchor="w",
+        ).grid(row=0, column=0, sticky="w", pady=(8, 2))
+
+        self.current_text = tk.Text(
+            left, height=6, wrap="word",
+            bg=COLORS["surface2"], fg=COLORS["text"],
+            insertbackground=COLORS["accent"],
+            font=("Courier New", 11),
+            relief="flat", padx=10, pady=8,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
+            state="disabled",
+        )
+        self.current_text.grid(row=1, column=0, sticky="nsew", pady=(0, 8))
+
+        # ── Sección: nueva acción ──
+        tk.Label(
+            left, text="▸ NUEVA ACCIÓN",
+            bg=COLORS["bg"], fg=COLORS["accent"],
+            font=("Courier New", 10, "bold"), anchor="w",
+        ).grid(row=2, column=0, sticky="w", pady=(0, 2))
+
+        form = tk.Frame(left, bg=COLORS["bg"])
+        form.grid(row=3, column=0, sticky="ew", pady=(0, 4))
+        form.columnconfigure(1, weight=1)
+
+        tk.Label(form, text="Descripción:", bg=COLORS["bg"],
+                 fg=COLORS["text_dim"], font=("Courier New", 9)
+                 ).grid(row=0, column=0, sticky="w", padx=(0, 6))
+
+        self.desc_var = tk.StringVar()
+        self.desc_entry = tk.Entry(
+            form, textvariable=self.desc_var,
+            bg=COLORS["surface2"], fg=COLORS["text"],
+            insertbackground=COLORS["accent"],
+            font=("Courier New", 10), relief="flat",
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
+        )
+        self.desc_entry.grid(row=0, column=1, sticky="ew", ipady=4)
+
+        tk.Label(
+            left, text="Nuevo contenido:",
+            bg=COLORS["bg"], fg=COLORS["text_dim"],
+            font=("Courier New", 9), anchor="w",
+        ).grid(row=4, column=0, sticky="w", pady=(4, 2))   # ← label separado
+
+        self.new_content_text = tk.Text(
+            left, height=6, wrap="word",
+            bg=COLORS["surface2"], fg=COLORS["text"],
+            insertbackground=COLORS["accent"],
+            font=("Courier New", 11),
+            relief="flat", padx=10, pady=8,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
+        )
+        self.new_content_text.grid(row=5, column=0, sticky="nsew", pady=(0, 8))
+
+        # ── Botones de acción ──
+        btn_row = tk.Frame(left, bg=COLORS["bg"])
+        btn_row.grid(row=6, column=0, sticky="ew", pady=(0, 4))
+
+        self._make_btn(btn_row, "＋ Agregar acción", COLORS["accent"],
+                       self._on_add).pack(side="left", padx=(0, 6))
+        self._make_btn(btn_row, "↩ Undo", "#5b9aff",
+                       self._on_undo).pack(side="left", padx=(0, 6))
+        self._make_btn(btn_row, "↪ Redo", COLORS["accent2"],
+                       self._on_redo).pack(side="left", padx=(0, 6))
+        self._make_btn(btn_row, "✕ Limpiar todo", COLORS["danger"],
+                       self._on_clear).pack(side="right")
+
+    def _build_history_panel(self, parent) -> None:
+        right = tk.Frame(parent, bg=COLORS["surface"], bd=0)
+        right.grid(row=0, column=1, sticky="nsew", pady=8, padx=(0, 0))
+        right.rowconfigure(2, weight=1)
+        right.rowconfigure(4, weight=1)
+        right.columnconfigure(0, weight=1)
+
+        tk.Label(
+            right, text="▸ HISTORIAL",
+            bg=COLORS["surface"], fg=COLORS["accent"],
+            font=("Courier New", 10, "bold"), anchor="w",
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(10, 0))
+
+        # ── UNDO stack ──
+        tk.Label(
+            right, text="Pila UNDO (más reciente abajo)",
+            bg=COLORS["surface"], fg=COLORS["text_dim"],
+            font=("Courier New", 8), anchor="w",
+        ).grid(row=1, column=0, sticky="w", padx=10, pady=(4, 1))
+
+        undo_frame = tk.Frame(right, bg=COLORS["surface"])
+        undo_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 6))
+        undo_frame.rowconfigure(0, weight=1)
+        undo_frame.columnconfigure(0, weight=1)
+
+        self.undo_list = tk.Listbox(
+            undo_frame,
+            bg=COLORS["undo_bg"], fg=COLORS["text"],
+            selectbackground=COLORS["accent"],
+            font=("Courier New", 9),
+            relief="flat", activestyle="none",
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+        )
+        self.undo_list.grid(row=0, column=0, sticky="nsew")
+        undo_scroll = ttk.Scrollbar(undo_frame, command=self.undo_list.yview)
+        undo_scroll.grid(row=0, column=1, sticky="ns")
+        self.undo_list.config(yscrollcommand=undo_scroll.set)
+
+        # ── REDO stack ──
+        tk.Label(
+            right, text="Pila REDO (más reciente arriba)",
+            bg=COLORS["surface"], fg=COLORS["text_dim"],
+            font=("Courier New", 8), anchor="w",
+        ).grid(row=3, column=0, sticky="w", padx=10, pady=(4, 1))
+
+        redo_frame = tk.Frame(right, bg=COLORS["surface"])
+        redo_frame.grid(row=4, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        redo_frame.rowconfigure(0, weight=1)
+        redo_frame.columnconfigure(0, weight=1)
+
+        self.redo_list = tk.Listbox(
+            redo_frame,
+            bg=COLORS["redo_bg"], fg=COLORS["text"],
+            selectbackground=COLORS["accent2"],
+            font=("Courier New", 9),
+            relief="flat", activestyle="none",
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+        )
+        self.redo_list.grid(row=0, column=0, sticky="nsew")
+        redo_scroll = ttk.Scrollbar(redo_frame, command=self.redo_list.yview)
+        redo_scroll.grid(row=0, column=1, sticky="ns")
+        self.redo_list.config(yscrollcommand=redo_scroll.set)
+
+    def _build_statusbar(self) -> None:
+        bar = tk.Frame(self, bg=COLORS["surface"], height=28)
+        bar.pack(fill="x", side="bottom")
+        bar.pack_propagate(False)
+
+        self.status_var = tk.StringVar(value="Listo.")
+        tk.Label(
+            bar, textvariable=self.status_var,
+            bg=COLORS["surface"], fg=COLORS["text_dim"],
+            font=("Courier New", 9), anchor="w",
+        ).pack(side="left", padx=12, pady=4)
+
+        self.stack_info = tk.StringVar()
+        tk.Label(
+            bar, textvariable=self.stack_info,
+            bg=COLORS["surface"], fg=COLORS["accent"],
+            font=("Courier New", 9),
+        ).pack(side="right", padx=12, pady=4)
+
+    # ── helpers UI ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _make_btn(parent, text: str, color: str, cmd) -> tk.Button:
+        return tk.Button(
+            parent, text=text, command=cmd,
+            bg=color, fg="#1e1e2e",
+            font=("Courier New", 9, "bold"),
+            relief="flat", padx=12, pady=6,
+            activebackground=color, activeforeground="#1e1e2e",
+            cursor="hand2",
+        )
+
+    def _set_text(self, widget: tk.Text, content: str) -> None:
+        widget.config(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", content)
+        widget.config(state="disabled")
+
+    def _set_status(self, msg: str, color: str = COLORS["text_dim"]) -> None:
+        self.status_var.set(f"▸ {msg}")
+
+    # ── refresco de UI ─────────────────────────────────────────────────────────
+
+    def _refresh_all(self) -> None:
+        """Actualiza todos los widgets con el estado actual del historial."""
+        # Estado actual
+        self._set_text(self.current_text, self.history.current_content)
+
+        # Pila undo
+        self.undo_list.delete(0, "end")
+        for action in self.history.get_undo_history():
+            self.undo_list.insert("end", str(action))
+        if not self.undo_list.size():
+            self.undo_list.insert("end", "  (vacío)")
+        else:
+            self.undo_list.see("end")  # scroll al más reciente
+
+        # Pila redo
+        self.redo_list.delete(0, "end")
+        for action in self.history.get_redo_history():
+            self.redo_list.insert("end", str(action))
+        if not self.redo_list.size():
+            self.redo_list.insert("end", "  (vacío)")
+
+        # Info de pilas
+        u = self.history.undo_size
+        r = self.history.redo_size
+        self.stack_info.set(f"Undo: {u}  |  Redo: {r}")
+
+    # ── manejadores de eventos ────────────────────────────────────────────────
+
+    def _on_add(self) -> None:
+        desc = self.desc_var.get()
+        new_content = self.new_content_text.get("1.0", "end").strip()
+
+        try:
+            action = self.history.add_action(desc, new_content)
+            self.desc_entry.delete(0, "end")
+            self.new_content_text.delete("1.0", "end")
+            self._set_status(f"Acción registrada: {action.description}")
+            self._refresh_all()
+        except ValueError as exc:
+            messagebox.showwarning("Acción inválida", str(exc))
+            self._set_status(f"Error: {exc}")
+
+    def _on_undo(self) -> None:
+        action = self.history.undo()
+        if action:
+            self._set_status(f"Undo: «{action.description}»", COLORS["accent"])
+        else:
+            self._set_status("Nada que deshacer.", COLORS["danger"])
+            messagebox.showinfo("Undo", "No hay acciones para deshacer.")
+        self._refresh_all()
+
+    def _on_redo(self) -> None:
+        action = self.history.redo()
+        if action:
+            self._set_status(f"Redo: «{action.description}»", COLORS["accent2"])
+        else:
+            self._set_status("Nada que rehacer.", COLORS["danger"])
+            messagebox.showinfo("Redo", "No hay acciones para rehacer.")
+        self._refresh_all()
+
+    def _on_clear(self) -> None:
+        if messagebox.askyesno("Limpiar", "¿Limpiar todo el historial y el contenido?"):
+            self.history.clear_all()
+            self.desc_entry.delete(0, "end")
+            self.new_content_text.delete("1.0", "end")
+            self._set_status("Sistema reiniciado.")
+            self._refresh_all()
+
+
+# ── punto de entrada ──────────────────────────────────────────────────────────
+
+def main() -> None:
+    app = EditorApp()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()
